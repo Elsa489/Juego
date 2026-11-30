@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Bird - Mi Juego</title>
+
+<style>
+/* =================================
+   ESTILOS GENERALES
+================================= */
+
+:root {
+  --sky: #080b24;
+    --sky-dark: #151044;
+    --green: #39f5c5;
+    --green-dark: #087e83;
+    --yellow: #ffe66d;
+    --orange: #ff6b9d;
+    --white: #f4f0ff;
+    --text: #201b45;
+    --font: 'Courier New', monospace;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+background: linear-gradient(180deg, #080b24, #21104b);
+    font-family: var(--font);
+    image-rendering: pixelated;
+}
+
+.game-container {
+    width: 100%;
+    max-width: 430px;
+    padding: 15px;
+    text-align: center;
+}
+
+h1 {
+    color: var(--white);
+    font-size: 38px;
+    margin-bottom: 12px;
+    text-shadow: 3px 3px 0 rgba(0,0,0,0.15);
+}
+
+.game-box {
+position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    max-height: 75vh;
+    overflow: hidden;
+    border: 5px solid #a78bfa;
+    border-radius: 4px;
+    box-shadow: 0 0 20px #8b5cf6, 0 0 45px #4f46e5;
+    background: #080b24;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.score {
+    position: absolute;
+    top: 18px;
+    width: 100%;
+    color: var(--white);
+    font-size: 42px;
+    font-weight: bold;
+    text-shadow: 2px 3px 0 rgba(0,0,0,0.3);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.35);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 3;
+}
+
+.panel {
+    background: var(--white);
+    padding: 25px 20px;
+    border-radius: 18px;
+    width: 82%;
+    box-shadow: 0 6px 0 rgba(0,0,0,0.1);
+}
+
+.panel h2 {
+    color: var(--green-dark);
+    font-size: 28px;
+    margin-bottom: 12px;
+}
+
+.panel p {
+    font-size: 15px;
+    line-height: 1.6;
+    margin-bottom: 18px;
+}
+
+button {
+    background: #39f5c5;
+    color: #080b24;
+    border: 3px solid #ffffff;
+    border-radius: 3px;
+    padding: 13px 30px;
+    font-family: var(--font);
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 4px 4px 0 #087e83;
+    transition: transform 0.1s;
+}
+
+button:active {
+    transform: translateY(4px);
+    box-shadow: 0 1px 0 #d9ae25;
+}
+
+.instructions {
+    color: var(--white);
+    margin-top: 15px;
+    font-size: 14px;
+    text-shadow: 1px 1px rgba(0,0,0,0.2);
+}
+
+.hidden {
+    display: none;
+}
+
+@media (max-height: 650px) {
+    h1 {
+        font-size: 26px;
+        margin-bottom: 7px;
+    }
+
+    .game-box {
+        max-height: 70vh;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="game-container">
+
+    <h1>🐤 Flappy Bird</h1>
+
+    <div class="game-box">
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div class="score" id="score">0</div>
+
+        <div class="overlay" id="startScreen">
+            <div class="panel">
+                <h2>¡Flappy Bird!</h2>
+                <p>
+                    Ayuda al pajarito a volar entre las tuberías.
+                    ¡Intenta conseguir la máxima puntuación!
+                </p>
+                <button id="startButton">JUGAR</button>
+            </div>
+        </div>
+
+        <div class="overlay hidden" id="gameOverScreen">
+            <div class="panel">
+                <h2>¡Fin del juego!</h2>
+                <p>
+                    Puntuación: <strong id="finalScore">0</strong><br>
+                    Récord: <strong id="bestScore">0</strong>
+                </p>
+                <button id="restartButton">VOLVER A JUGAR</button>
+            </div>
+        </div>
+
+    </div>
+
+    <p class="instructions">
+        🖱️ Haz clic, toca la pantalla o pulsa ESPACIO para volar
+    </p>
+
+</div>
+
+<script>
+/* =================================
+   CONFIGURACIÓN DEL JUEGO
+================================= */
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const scoreElement = document.getElementById("score");
+const startScreen = document.getElementById("startScreen");
+const gameOverScreen = document.getElementById("gameOverScreen");
+
+const finalScoreElement = document.getElementById("finalScore");
+const bestScoreElement = document.getElementById("bestScore");
+
+const startButton = document.getElementById("startButton");
+const restartButton = document.getElementById("restartButton");
+
+const WIDTH = 400;
+const HEIGHT = 600;
+
+canvas.width = WIDTH;
+canvas.height = HEIGHT;
+
+const groundHeight = 65;
+
+let bird;
+let pipes;
+let score;
+let bestScore = Number(localStorage.getItem("flappyBest")) || 0;
+
+let gameRunning = false;
+let gameStarted = false;
+let animationId = null;
+let frame = 0;
+let dashActive = false;
+let dashCooldown = 0;
+let dashTimer = 0;
+
+const DASH_DURATION = 12;
+const DASH_COOLDOWN = 90;
+const DASH_SPEED = 9;
+
+/* =================================
+   PERSONAJE
+================================= */
+
+function createBird() {
+    bird = {
+        x: 100,
+        y: 260,
+        radius: 16,
+        velocity: 0,
+        gravity: 0.42,
+        jump: -7.5,
+        rotation: 0
+    };
+}
+
+/* =================================
+   TUBERÍAS
+================================= */
+
+function createPipe() {
+    const gap = 200;
+
+    const minHeight = 60;
+    const maxHeight = HEIGHT - groundHeight - gap - 60;
+
+    const topHeight = Math.random() * (maxHeight - minHeight) + minHeight;
+
+    pipes.push({
+        x: WIDTH,
+        top: topHeight,
+        bottom: topHeight + gap,
+        passed: false,
+        width: 65
+    });}
+
+/* =================================
+   INICIAR PARTIDA
+================================= */
+
+function startGame() {
+    if (animationId !== null) {
+        cancelAnimationFrame(animationId);
+    }
+
+    createBird();
+
+    bird.x = 100;
+
+    pipes = [];
+    score = 0;
+    frame = 0;
+
+    // Reiniciar DASH
+    dashActive = false;
+    dashCooldown = 0;
+    dashTimer = 0;
+
+    scoreElement.textContent = score;
+
+    gameRunning = true;
+    gameStarted = true;
+
+    startScreen.classList.add("hidden");
+    gameOverScreen.classList.add("hidden");
+
+    createPipe();
+
+    animationId = requestAnimationFrame(gameLoop);
+}
+/* =================================
+   SALTO DEL PAJARITO
+================================= */
+
+function flap() {
+    if (!gameRunning) return;
+
+    bird.velocity = bird.jump;
+}
+function activateDash() {
+
+   if (!gameRunning || dashCooldown > 0) return;
+
+    dashActive = true;
+    dashTimer = 12;
+    dashCooldown = 90;
+
+    bird.velocity = -4;
+
+}
+
+/* =================================
+   DIBUJAR PERSONAJE
+================================= */
+
+function drawBird() {
+
+    ctx.save();
+
+    ctx.translate(bird.x, bird.y);
+    ctx.rotate(Math.min(bird.velocity * 0.06, 0.8));
+
+    // Cuerpo de la nave
+    ctx.fillStyle = "#39f5c5";
+    ctx.fillRect(-15, -10, 25, 20);
+
+    // Cabina
+    ctx.fillStyle = "#a78bfa";
+    ctx.fillRect(-5, -7, 12, 10);
+
+    // Cristal
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, -5, 5, 5);
+
+    // Punta de la nave
+    ctx.fillStyle = "#ff6b9d";
+    ctx.fillRect(10, -5, 8, 10);
+    ctx.fillRect(18, -2, 5, 4);
+
+    // Alas
+    ctx.fillStyle = "#ffe66d";
+    ctx.fillRect(-10, -15, 10, 5);
+    ctx.fillRect(-10, 10, 10, 5);
+
+    // Motor
+    ctx.fillStyle = "#ff9638";
+    ctx.fillRect(-20, -5, 5, 10);
+
+    // Llamas
+    ctx.fillStyle = "#ff6b9d";
+    ctx.fillRect(-27, -3, 7, 6);
+
+    ctx.fillStyle = "#ffe66d";
+    ctx.fillRect(-32, -1, 5, 3);
+
+    ctx.restore();
+}
+
+/* =================================
+   DIBUJAR TUBERÍAS
+================================= */
+
+function drawPipes() {
+
+    pipes.forEach(pipe => {
+
+        const x = pipe.x;
+        const w = pipe.width;
+
+        // Columna superior
+        ctx.fillStyle = "#312e81";
+        ctx.fillRect(x, 0, w, pipe.top);
+
+        ctx.fillStyle = "#39f5c5";
+        ctx.fillRect(x + 7, 0, 5, pipe.top);
+
+        ctx.fillStyle = "#8b5cf6";
+        ctx.fillRect(x - 5, pipe.top - 22, w + 10, 22);
+
+        ctx.fillStyle = "#ff6b9d";
+        ctx.fillRect(x, pipe.top - 22, w, 5);
+
+        // Columna inferior
+        ctx.fillStyle = "#312e81";
+        ctx.fillRect(x, pipe.bottom, w, HEIGHT - pipe.bottom);
+
+        ctx.fillStyle = "#39f5c5";
+        ctx.fillRect(x + 7, pipe.bottom, 5, HEIGHT - pipe.bottom);
+
+        ctx.fillStyle = "#8b5cf6";
+        ctx.fillRect(x - 5, pipe.bottom, w + 10, 22);
+
+        ctx.fillStyle = "#ff6b9d";
+        ctx.fillRect(x, pipe.bottom + 15, w, 5);
+
+        // Luces de las columnas
+        ctx.fillStyle = "#ffe66d";
+
+        for (let i = 30; i < pipe.top - 30; i += 40) {
+            ctx.fillRect(x + 25, i, 8, 8);
+        }
+
+        for (let i = pipe.bottom + 40; i < HEIGHT - 70; i += 40) {
+            ctx.fillRect(x + 25, i, 8, 8);
+        }
+
+    });
+}
+
+/* =================================
+   FONDO Y SUELO
+================================= */
+
+function drawBackground() {
+
+    // Espacio
+    const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+
+    gradient.addColorStop(0, "#080b24");
+    gradient.addColorStop(1, "#211044");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Estrellas
+    ctx.fillStyle = "#ffffff";
+
+    for (let i = 0; i < 60; i++) {
+
+        const x = (i * 73) % WIDTH;
+        const y = (i * 137) % (HEIGHT - groundHeight);
+
+        const size = i % 4 === 0 ? 4 : 2;
+
+        ctx.fillRect(x, y, size, size);
+    }
+
+    // Planeta
+    ctx.fillStyle = "#8b5cf6";
+    ctx.fillRect(285, 85, 50, 50);
+
+    ctx.fillStyle = "#c4b5fd";
+    ctx.fillRect(295, 75, 30, 10);
+    ctx.fillRect(275, 95, 10, 30);
+    ctx.fillRect(335, 100, 10, 25);
+
+    // Anillo del planeta
+    ctx.fillStyle = "#ff6b9d";
+    ctx.fillRect(270, 105, 80, 5);
+    ctx.fillRect(280, 115, 60, 5);
+
+    // Luna pequeña
+    ctx.fillStyle = "#ffe66d";
+    ctx.fillRect(60, 210, 20, 20);
+    ctx.fillRect(55, 215, 30, 10);
+
+    // Suelo espacial
+    ctx.fillStyle = "#312e81";
+    ctx.fillRect(0, HEIGHT - groundHeight, WIDTH, groundHeight);
+
+    // Superficie luminosa
+    ctx.fillStyle = "#39f5c5";
+    ctx.fillRect(0, HEIGHT - groundHeight, WIDTH, 8);
+
+    // Detalles pixelados
+    ctx.fillStyle = "#8b5cf6";
+
+    for (let i = 0; i < WIDTH; i += 30) {
+        ctx.fillRect(i, HEIGHT - 30, 12, 5);
+    }
+
+ ctx.fillStyle = "#ff6b9d";
+ctx.fillRect(40, HEIGHT - 45, 8, 8);
+ctx.fillRect(180, HEIGHT - 40, 8, 8);
+ctx.fillRect(320, HEIGHT - 48, 8, 8);    
+}
+
+function drawCloud(x, y) {
+
+    ctx.beginPath();
+    ctx.arc(x, y, 19, 0, Math.PI * 2);
+    ctx.arc(x + 20, y - 10, 24, 0, Math.PI * 2);
+    ctx.arc(x + 43, y, 18, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+/* =================================
+   ACTUALIZAR JUEGO
+================================= */
+
+function update() {
+// Movimiento vertical
+    bird.velocity += bird.gravity;
+    bird.y += bird.velocity;
+
+    // Actualizar DASH
+    if (dashActive) {
+
+        bird.x += DASH_SPEED;
+        dashTimer--;
+
+        if (dashTimer <= 0) {
+            dashActive = false;
+        }
+    }
+
+    // Recarga del DASH
+    if (dashCooldown > 0) {
+        dashCooldown--;
+    }
+
+    // Limitar posición horizontal
+    bird.x = Math.min(bird.x, WIDTH - 40);
+
+    bird.rotation = bird.velocity * 0.06;
+
+    // Crear tuberías
+    if (frame % 105 === 0) {
+        createPipe();
+    }
+
+    // Movimiento de tuberías
+    pipes.forEach(pipe => {
+
+        pipe.x -= 2.6;
+
+        // Puntuación
+        if (!pipe.passed && pipe.x + pipe.width < bird.x) {
+            pipe.passed = true;
+            score++;
+            scoreElement.textContent = score;
+        }
+
+    });
+
+    pipes = pipes.filter(pipe => pipe.x + pipe.width > 0);
+
+    // Colisión con suelo y techo
+    if (
+        bird.y + bird.radius >= HEIGHT - groundHeight ||
+        bird.y - bird.radius <= 0
+    ) {
+        endGame();
+        return;
+    }
+
+    // Colisión con tuberías
+    for (const pipe of pipes) {
+
+        const birdLeft = bird.x - bird.radius;
+        const birdRight = bird.x + bird.radius;
+        const birdTop = bird.y - bird.radius;
+        const birdBottom = bird.y + bird.radius;
+
+        const hitX = birdRight > pipe.x &&
+                     birdLeft < pipe.x + pipe.width;
+
+        const hitTop = birdTop < pipe.top;
+        const hitBottom = birdBottom > pipe.bottom;
+
+        if (hitX && (hitTop || hitBottom)) {
+            endGame();
+            return;
+        }
+    }
+
+    frame++;
+
+   }
+
+/* =================================
+   FINALIZAR PARTIDA
+================================= */
+
+function endGame() {
+
+    if (!gameRunning) return;
+
+    gameRunning = false;
+
+    if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem("flappyBest", bestScore);
+    }
+
+    finalScoreElement.textContent = score;
+    bestScoreElement.textContent = bestScore;
+
+    gameOverScreen.classList.remove("hidden");
+}
+
+/* =================================
+   BUCLE PRINCIPAL
+================================= */
+
+function gameLoop() {
+
+    if (!gameRunning) return;
+
+    update();
+
+    drawBackground();
+    drawPipes();
+    drawBird();
+
+    if (gameRunning) {
+        animationId = requestAnimationFrame(gameLoop);
+    }
+}
+
+/* =================================
+   CONTROLES
+================================= */
+
+canvas.addEventListener("pointerdown", flap);
+let lastTap = 0;
+
+canvas.addEventListener("pointerdown", function() {
+
+    const now = Date.now();
+
+    if (now - lastTap < 300) {
+        activateDash();
+    }
+
+    lastTap = now;
+
+});
+document.addEventListener("keydown", event => {
+
+    if (event.code === "Space" || event.code === "ArrowUp") {
+        event.preventDefault();
+
+        if (gameRunning) {
+            flap();
+        } else if (!gameStarted) {
+            startGame();
+dashActive = false;
+dashCooldown = 0;
+dashTimer = 0;
+bird.x = 100;
+        }
+    }
+if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+    event.preventDefault();
+    activateDash();
+}
+});
+
+startButton.onclick = function() {
+    startGame();
+};
+
+restartButton.onclick = function() {
+    startGame();
+};
+
+/* =================================
+   PANTALLA INICIAL
+================================= */
+
+createBird();
+pipes = [];
+
+drawBackground();
+drawBird();
+
+</script>
+
+</body>
+</html>
